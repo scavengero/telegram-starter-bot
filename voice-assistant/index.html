@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Іскра, голосовий асистент</title>
+<meta name="claude:search" content="Ukrainian-language voice assistant for a phone screen: a glowing animated sphere with eyes that breathes, listens, thinks and speaks. Tap the microphone or type to set timers, save notes, ask the time, calculate, open sites and change the look. Dark, minimal, Siri-like voice orb.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#08080b">
+<style>
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{--bg:#08080b;--ink:#f6f4f2;--dim:#a3a0a6;--line:#ffffff1f;--card:#17171c;--c:var(--accent,#ff8d78);
+  color-scheme:dark;background:var(--bg);color:var(--ink);font:16px/1.4 ui-rounded,"SF Pro Rounded",system-ui,-apple-system,Roboto,sans-serif;
+  overflow:hidden;transition:background .5s,color .5s}
+body[data-look=light]{--bg:#f7f5f3;--ink:#17151a;--dim:#625e68;--line:#0000001f;--card:#fff;color-scheme:light}
+body[data-state=listening]{--c:#35c8f5}
+body[data-state=thinking]{--c:#a987ff}
+body[data-state=speaking]{--c:#5fe3a1}
+[hidden]{display:none!important}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;touch-action:manipulation}
+:focus-visible{outline:2px solid var(--c);outline-offset:3px}
+.app{height:100vh;height:100dvh;max-width:520px;margin:auto;display:flex;flex-direction:column;
+  padding:calc(8px + env(safe-area-inset-top,0px)) 16px calc(14px + env(safe-area-inset-bottom,0px))}
+header{display:flex;align-items:center;justify-content:space-between;min-height:44px}
+h1{font-size:17px;font-weight:600;margin:0}
+header button{min-height:44px;padding:0 4px;color:var(--dim)}
+#count{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+
+.stage{flex:1;min-height:0;position:relative;margin:0 -16px}
+.orb{position:absolute;inset:0}
+canvas{width:100%;height:100%;display:block}
+.orb.flat canvas{display:none}
+.orb.flat::before{content:"";position:absolute;left:50%;top:50%;width:min(52vw,230px);aspect-ratio:1;border-radius:50%;translate:-50% -50%;
+  background:radial-gradient(circle at 35% 28%,#fff,var(--c) 45%,#111 130%);scale:calc(1 + var(--lv,0)*.12)}
+.eyes{position:absolute;left:50%;top:48%;display:flex;gap:clamp(24px,8vw,34px);translate:-50% -50%;transition:transform .5s cubic-bezier(.3,1.5,.5,1)}
+.eyes i{width:13px;height:34px;border-radius:9px;background:#fff;animation:blink 5.2s infinite;transition:height .3s,width .3s}
+[data-state=listening] .eyes i{height:42px;width:15px}
+[data-state=thinking] .eyes{transform:translate(12px,-18px)}
+[data-state=thinking] .eyes i{height:22px}
+[data-state=speaking] .eyes i{height:28px}
+@keyframes blink{0%,94%,100%{transform:none}97%{transform:scaleY(.08)}}
+
+#cards{position:absolute;inset:4px 16px auto;display:grid;gap:8px;max-height:100%;overflow:auto}
+.card{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:8px 8px 8px 16px}
+.card div{flex:1}
+.card b{display:block;font-size:30px;line-height:1.1;font-weight:600;font-variant-numeric:tabular-nums}
+.card.text b{font-size:17px;line-height:1.3;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.card span{font-size:14px;color:var(--dim);overflow-wrap:anywhere}
+.card.ring{border-color:var(--c);animation:ring .6s infinite alternate}
+@keyframes ring{to{background:color-mix(in srgb,var(--c) 28%,var(--card))}}
+.pill{min-height:44px;padding:0 16px;border-radius:22px;background:var(--line);display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:inherit;white-space:nowrap}
+.pill.main{background:var(--c);color:#0b0b0e;font-weight:600}
+
+.sheet{position:absolute;inset:0 12px 6px;background:var(--card);border:1px solid var(--line);border-radius:26px;padding:8px 16px 16px;display:flex;flex-direction:column;z-index:2}
+.sheet header h2{font-size:19px;margin:0}
+.sheet ol{flex:1;overflow:auto;margin:0;padding:0;list-style:none}
+.sheet li{display:flex;gap:12px;align-items:center;border-top:1px solid var(--line);padding:6px 0}
+.sheet li p{flex:1;margin:0;overflow-wrap:anywhere}
+.sheet li small{display:block;color:var(--dim);font-size:13px}
+.sheet .foot{display:flex;gap:8px;padding-top:10px}
+.empty{color:var(--dim);margin:auto 0;text-align:center}
+#calc output{display:block;text-align:right;font-size:clamp(28px,9vw,40px);line-height:1.2;overflow-x:auto;white-space:nowrap;padding:2px 4px 8px;font-variant-numeric:tabular-nums}
+.keys{flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:minmax(0,1fr);gap:6px}
+.keys button{border-radius:16px;background:var(--line);font-size:21px}
+.keys .op{color:var(--c)}.keys .eq{background:var(--c);color:#0b0b0e}.keys .wide{grid-column:span 2}
+
+.subs{min-height:92px;max-height:27vh;overflow:auto;text-align:center;padding:6px 4px 10px;display:flex;flex-direction:column}
+.subs p{margin:0;overflow-wrap:anywhere}
+#me{color:var(--dim);font-size:16px;margin-top:auto}
+#bot{font-size:20px;line-height:1.3;font-weight:500;margin-top:4px;margin-bottom:auto;white-space:pre-line}
+#notice{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:6px 6px 6px 14px;font-size:14px;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+#notice span{flex:1}
+#notice button{width:44px;height:44px;flex:none;color:var(--dim);font-size:20px}
+.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 14px;padding:3px 16px;flex:none}
+.chips::-webkit-scrollbar{display:none}
+.chips button{flex:none;font-size:14px;background:none;border:1px solid var(--line)}
+form{display:flex;gap:8px;margin-bottom:14px}
+form input{flex:1;height:48px;border-radius:24px;border:1px solid var(--line);background:var(--card);padding:0 18px;font-size:16px}
+form .pill{min-height:48px}
+
+.controls{display:grid;grid-template-columns:1fr 92px 1fr;align-items:center;justify-items:center;flex:none}
+.side{display:grid;justify-items:center;gap:4px;font-size:13px;line-height:1.2;color:var(--dim);min-width:80px;min-height:60px;padding:0}
+.side svg{width:44px;height:44px;padding:10px;border-radius:50%;background:var(--card);border:1px solid var(--line);color:var(--ink)}
+.side[aria-pressed=true]{color:var(--ink)}
+.side[aria-pressed=true] svg{background:var(--c);color:#0b0b0e}
+svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#mic{width:88px;height:88px;border-radius:50%;background:var(--c);color:#0b0b0e;display:grid;place-items:center;transition:background .4s,transform .15s}
+#mic:active{transform:scale(.94)}
+#mic svg{width:36px;height:36px}
+#mic .stop{display:none}
+[data-state=listening] #mic .stop,[data-state=speaking] #mic .stop{display:block}
+[data-state=listening] #mic .m,[data-state=speaking] #mic .m{display:none}
+@media(max-height:620px){.subs{min-height:70px}#bot{font-size:18px}.chips,form{margin-bottom:8px}#mic{width:72px;height:72px}}
+@media(prefers-reduced-motion:reduce){.eyes i,.card.ring{animation:none}*{transition:none!important}}
+</style>
+</head>
+<body data-state="idle" data-look="dark">
+<div class="app">
+  <header>
+    <h1>Іскра</h1>
+    <button id="notesBtn" type="button">Нотатки <span id="count">0</span></button>
+  </header>
+
+  <main class="stage">
+    <div class="orb" id="orb" aria-hidden="true"><canvas id="gl"></canvas><div class="eyes"><i></i><i></i></div></div>
+    <div id="cards"></div>
+    <section class="sheet" id="notes" aria-label="Нотатки" hidden>
+      <header><h2>Нотатки</h2><button type="button" data-close>Закрити</button></header>
+      <ol id="list"></ol>
+      <div class="foot"><button type="button" class="pill" id="clear">Очистити все</button><button type="button" class="pill" id="undo" hidden>Повернути</button></div>
+    </section>
+    <section class="sheet" id="calc" aria-label="Калькулятор" hidden>
+      <header><h2>Калькулятор</h2><button type="button" data-close>Закрити</button></header>
+      <output id="calcOut">0</output>
+      <div class="keys" id="keys"></div>
+    </section>
+  </main>
+
+  <div class="subs" aria-live="polite">
+    <p id="me"></p>
+    <p id="bot">Привіт! Торкнись мікрофона і говори.</p>
+  </div>
+  <div id="notice" role="alert" hidden><span></span><button type="button" aria-label="Сховати повідомлення">×</button></div>
+  <div class="chips" id="chips"></div>
+  <form id="form" hidden>
+    <input id="text" type="text" placeholder="Напиши команду" aria-label="Команда текстом" autocomplete="off" enterkeyhint="send">
+    <button class="pill main">Надіслати</button>
+  </form>
+  <div class="controls">
+    <button class="side" id="always" type="button" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/></svg>Слухати постійно</button>
+    <button id="mic" type="button" aria-label="Говорити">
+      <svg class="m" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5"/></svg>
+      <svg class="stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/></svg></button>
+    <button class="side" id="kbd" type="button" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>Написати</button>
+  </div>
+</div>
+
+<script>
+{
+/* ===== Підключення справжнього ШІ (необов'язково) =====
+   Вкажи адресу СВОГО сервера: він отримає POST {"text": "..."} і має повернути {"reply": "..."}.
+   Не вставляй сюди секретний ключ API: його побачить кожен, хто відкриє сторінку. */
+const AI_URL = '';
+
+async function askAI(text) {
+  if (!AI_URL) return null;
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
+  try {
+    const r = await fetch(AI_URL, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text}), signal: c.signal});
+    if (!r.ok) throw new Error(r.status);
+    return String((await r.json()).reply || '') || null;
+  } catch (e) { return 'Не вдалося зв’язатися з сервером ШІ. Спробуй ще раз трохи згодом.'; }
+  finally { clearTimeout(t); }
+}
+
+/* ===== Дрібні помічники ===== */
+const $ = id => document.getElementById(id);
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const btn = (text, cls, fn) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; };
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem('iskra.' + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('iskra.' + k, JSON.stringify(v)); return true; } catch { return false; } }
+};
+const plural = (n, one, few, many) => {
+  if (n % 1) return few;
+  const a = n % 10, b = n % 100;
+  return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many;
+};
+const apos = s => s.replace(/[’ʼ`´‘]/g, "'");
+const norm = s => apos(s).toLowerCase().replace(/([.,:])(?!\d)|[!?;"«»…]/g, ' ').replace(/\s+/g, ' ').trim();
+
+function notice(text) { $('notice').hidden = !text; $('notice').firstElementChild.textContent = text || ''; }
+$('notice').lastElementChild.onclick = () => notice('');
+
+/* ===== Стан ===== */
+let state = 'idle', level = 0, always = false, turn = 0;
+function setState(s) {
+  state = s; document.body.dataset.state = s;
+  $('mic').setAttribute('aria-label', {idle: 'Говорити', listening: 'Завершити слухання', thinking: 'Перервати і говорити', speaking: 'Перервати і говорити'}[s]);
+}
+const bump = v => { level = Math.max(level, v); };
+
+/* ===== Звук: сигнал таймера ===== */
+let audio = null;
+function unlock() {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state !== 'running') audio.resume().catch(() => {});
+  } catch {}
+}
+addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);
+function beep() {
+  try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch {}
+  if (!audio || audio.state !== 'running') return;
+  [880, 1175, 1568].forEach((f, i) => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * .16;
+    o.frequency.value = f; o.connect(g).connect(audio.destination);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.35, t + .015); g.gain.exponentialRampToValueAtTime(.001, t + .3);
+    o.start(t); o.stop(t + .32);
+  });
+}
+
+/* ===== Мовлення ===== */
+const synth = window.speechSynthesis;
+let voice = null, utter = null, speakTimer = 0, primed = false, voiceWarned = false;
+function loadVoice() {
+  const v = synth ? synth.getVoices() : [];
+  voice = v.find(x => /^uk/i.test(x.lang) && x.localService) || v.find(x => /^uk/i.test(x.lang)) || null;
+}
+if (synth) { loadVoice(); synth.onvoiceschanged = loadVoice; }
+// iOS дозволяє озвучення лише після першого виклику всередині дотику
+function prime() {
+  if (primed || !synth) return;
+  primed = true;
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); } catch {}
+}
+function hush() { clearTimeout(speakTimer); utter = null; if (synth) try { synth.cancel(); } catch {} }
+
+function say(text) {
+  hush(); dropRec();
+  const my = ++turn;
+  $('bot').textContent = text; setState('speaking');
+  const done = () => { if (my !== turn) return; hush(); setState('idle'); next(); };
+  const readTime = 900 + text.length * 55;
+  if (!synth) { speakTimer = setTimeout(done, readTime); return; }
+  if (!voice) loadVoice();
+  if (!voice && !voiceWarned && synth.getVoices().length) {
+    voiceWarned = true;
+    notice('На пристрої немає українського голосу, тож вимова може бути дивною або беззвучною. Додай його в налаштуваннях синтезу мовлення.');
+  }
+  const u = utter = new SpeechSynthesisUtterance(text);
+  u.lang = 'uk-UA'; if (voice) u.voice = voice; u.rate = 1.05;
+  u.onstart = () => { if (my !== turn) return; clearTimeout(speakTimer); speakTimer = setTimeout(done, 5000 + text.length * 140); };
+  u.onboundary = () => bump(1);
+  u.onend = done;
+  u.onerror = () => { if (my !== turn) return; clearTimeout(speakTimer); speakTimer = setTimeout(done, readTime); };
+  // Якщо система мовчить і подій немає, не зависаємо
+  speakTimer = setTimeout(done, Math.max(4000, readTime));
+  setTimeout(() => { if (my === turn) try { synth.speak(u); } catch { u.onerror(); } }, 40);
+}
+
+/* ===== Розпізнавання ===== */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, blocked = !SR, fails = 0, relisten = 0;
+const NO_MIC = 'Команди можна писати в полі нижче.';
+const ERR = {
+  'not-allowed': 'Доступ до мікрофона заборонено. Дозволь його в налаштуваннях сайту й торкнись мікрофона ще раз. ' + NO_MIC,
+  'service-not-allowed': 'Браузер не дає розпізнавати мову. На iPhone увімкни диктування або відкрий сторінку в Safari, на Android у Chrome. ' + NO_MIC,
+  'audio-capture': 'Мікрофон не знайдено або його зайняла інша програма. ' + NO_MIC,
+  'language-not-supported': 'Цей браузер не розпізнає українську. ' + NO_MIC,
+  'network': 'Розпізнавання мови потребує інтернету, а зв’язку зараз немає. ' + NO_MIC
+};
+function dropRec() {
+  clearTimeout(relisten);
+  const r = rec; rec = null;
+  if (r) { clearTimeout(r.quiet); try { r.abort(); } catch {} }
+}
+function showText(on, focus) {
+  $('form').hidden = !on; $('chips').hidden = on; $('kbd').setAttribute('aria-pressed', on);
+  if (on && focus) $('text').focus();
+}
+function micFailed(code) {
+  setAlways(false); setState('idle'); showText(true); notice(ERR[code] || 'Не вдалося почути тебе. ' + NO_MIC);
+}
+function noSupport() {
+  notice((window.isSecureContext ? 'Цей браузер не вміє розпізнавати мову. Відкрий сторінку в Chrome або Safari.' : 'Мікрофон працює лише на сторінках https. Відкрий застосунок за адресою https.') + ' ' + NO_MIC);
+  showText(true);
+}
+
+function listen() {
+  if (blocked) { setAlways(false); setState('idle'); return noSupport(); }
+  if (rec) return;
+  clearTimeout(relisten); hush(); ++turn;
+  let r;
+  try { r = new SR(); } catch { blocked = true; return noSupport(); }
+  let heard = '', err = '', started = Date.now(), ended = false;
+  rec = r; r.lang = 'uk-UA'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+
+  const finish = () => {
+    if (ended || rec !== r) return;
+    ended = true; clearTimeout(r.quiet); rec = null;
+    if (heard.trim()) { fails = 0; return handle(heard.trim()); }
+    if (err === 'network' && always && ++fails < 4) { setState('idle'); return next(); }
+    if (ERR[err]) return micFailed(err);
+    fails = Date.now() - started < 1200 ? fails + 1 : 0;
+    setState('idle');
+    if (always && fails > 6) return micFailed('');
+    if (!always) $('bot').textContent = 'Нічого не почула. Торкнись мікрофона і спробуй ще раз.';
+    next();
+  };
+  // Деякі браузери самі не завершують фразу: зупиняємо після паузи
+  const quiet = ms => { clearTimeout(r.quiet); r.quiet = setTimeout(() => { try { r.stop(); } catch {} r.quiet = setTimeout(() => { if (rec === r) { try { r.abort(); } catch {} finish(); } }, 1500); }, ms); };
+  r.finishSoon = () => quiet(0);
+
+  r.onstart = () => { if (rec !== r) return; started = Date.now(); setState('listening'); $('me').textContent = ''; $('bot').textContent = 'Слухаю…'; notice(''); quiet(12000); };
+  r.onspeechstart = () => bump(.8);
+  r.onresult = e => {
+    if (rec !== r) return;
+    let out = '';
+    for (const x of e.results) { // Android повторює початок фрази в кожному результаті
+      const t = x[0].transcript.trim();
+      out = t.toLowerCase().startsWith(out.toLowerCase()) ? t : out + ' ' + t;
+    }
+    heard = out; $('me').textContent = heard; $('bot').textContent = ''; bump(1); quiet(1800);
+  };
+  r.onerror = e => { err = e.error; };
+  r.onend = finish;
+  try { r.start(); } catch { rec = null; ended = true; fails++; setState('idle'); fails > 6 ? micFailed('') : relisten = setTimeout(listen, 400); }
+}
+// Після кожної репліки: у постійному режимі слухаємо далі
+function next() {
+  if (!always || document.hidden) return;
+  clearTimeout(relisten);
+  relisten = setTimeout(() => { if (always && state === 'idle') listen(); }, Math.min(8000, 300 * 2 ** fails));
+}
+function setAlways(on) { always = on; $('always').setAttribute('aria-pressed', on); keepAwake(); }
+
+let lock = null;
+async function keepAwake() {
+  const want = always || timers.some(t => !t.done);
+  try {
+    if (want && !lock && !document.hidden && navigator.wakeLock) { lock = await navigator.wakeLock.request('screen'); lock.onrelease = () => { lock = null; }; }
+    else if (!want && lock) { const l = lock; lock = null; await l.release(); }
+  } catch { lock = null; }
+}
+
+$('mic').onclick = () => {
+  prime();
+  if (state === 'listening' && rec) { if (always) { setAlways(false); dropRec(); setState('idle'); $('bot').textContent = 'Більше не слухаю.'; } else rec.finishSoon(); return; }
+  if (rec) return; // чекаємо на дозвіл мікрофона
+  fails = 0; stopAlarm(); listen();
+};
+$('always').onclick = () => {
+  prime();
+  if (always) { setAlways(false); if (rec) { dropRec(); setState('idle'); $('bot').textContent = 'Більше не слухаю постійно.'; } return; }
+  if (blocked) return noSupport();
+  setAlways(true); fails = 0; if (state === 'idle') listen();
+};
+$('kbd').onclick = () => showText($('form').hidden, true);
+$('form').onsubmit = e => { e.preventDefault(); prime(); const v = $('text').value.trim(); if (v) { $('text').value = ''; handle(v); } };
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (rec && state === 'listening') { dropRec(); setState('idle'); } }
+  else { keepAwake(); tick(); if (state === 'idle') next(); }
+});
+
+/* ===== Числа словами, тривалість, арифметика ===== */
+const NUM = {нуль: 0, пів: .5, півтора: 1.5, півтори: 1.5, один: 1, одна: 1, одну: 1, одної: 1, два: 2, дві: 2, три: 3, чотири: 4, "п'ять": 5, шість: 6, сім: 7, вісім: 8, "дев'ять": 9, десять: 10,
+  одинадцять: 11, дванадцять: 12, тринадцять: 13, чотирнадцять: 14, "п'ятнадцять": 15, шістнадцять: 16, сімнадцять: 17, вісімнадцять: 18, "дев'ятнадцять": 19, двадцять: 20, тридцять: 30, сорок: 40,
+  "п'ятдесят": 50, шістдесят: 60, сімдесят: 70, вісімдесят: 80, "дев'яносто": 90, сто: 100, двісті: 200, триста: 300, чотириста: 400, "п'ятсот": 500, шістсот: 600, сімсот: 700, вісімсот: 800, "дев'ятсот": 900};
+function digits(s) {
+  const out = []; let sum = null, last = Infinity;
+  const flush = () => { if (sum !== null) out.push(sum); sum = null; last = Infinity; };
+  for (const w of s.replace(/пів(годин|хвилин)/g, 'пів $1').split(' ')) {
+    if (w in NUM) {
+      const v = NUM[w];
+      if (sum !== null && !(last >= 20 && v < 10 || last >= 100 && v < 100)) flush();
+      sum = (sum || 0) + v; last = v;
+    } else if (/^тисяч/.test(w)) { sum = (sum ?? 1) * 1000; last = 1000; }
+    else { flush(); out.push(w); }
+  }
+  flush();
+  return out.join(' ');
+}
+const UNITS = [[/^(секунд.*|сек)$/, 1], [/^(хвилин.*|хв)$/, 60], [/^(годин.*|год)$/, 3600]];
+function duration(s) {
+  const clock = s.match(/(\d+):(\d\d)(?::(\d\d))?/);
+  if (clock) return {sec: clock[3] ? clock[1] * 3600 + clock[2] * 60 + +clock[3] : clock[1] * 60 + +clock[2], rest: s.replace(clock[0], '')};
+  let num = null, sec = 0, unit = 0; const rest = [];
+  for (const w of digits(s).match(/\d+(?:[.,]\d+)?|[^\s\d]+/g) || []) {
+    const u = UNITS.find(x => x[0].test(w));
+    if (/^\d/.test(w)) num = parseFloat(w.replace(',', '.'));
+    else if (u) { unit = u[1]; sec += (num ?? 1) * unit; num = null; }
+    else if (w === 'половиною') { if (rest[rest.length - 1] === 'з') rest.pop(); if (num !== null) num += .5; else sec += unit / 2; }
+    else rest.push(w);
+  }
+  return {sec: Math.round(sec), rest: rest.join(' ')};
+}
+function spoken(sec) {
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60, o = [];
+  if (h) o.push(h + ' ' + plural(h, 'годину', 'години', 'годин'));
+  if (m) o.push(m + ' ' + plural(m, 'хвилину', 'хвилини', 'хвилин'));
+  if (s) o.push(s + ' ' + plural(s, 'секунду', 'секунди', 'секунд'));
+  return o.join(' ');
+}
+function compute(src) { // без eval; повертає null, якщо вираз неправильний
+  const t = src.replace(/\s/g, '').replace(/,/g, '.').replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').match(/\d+(?:\.\d*)?|[+\-*/%]|./g) || [];
+  let i = 0;
+  const unary = () => {
+    if (t[i] === '-') { i++; return -unary(); }
+    if (!/^\d/.test(t[i] || '')) throw 0;
+    let v = parseFloat(t[i++]); while (t[i] === '%') { v /= 100; i++; } return v;
+  };
+  const term = () => { let v = unary(); while (t[i] === '*' || t[i] === '/') v = t[i++] === '*' ? v * unary() : v / unary(); return v; };
+  try { let v = term(); while (t[i] === '+' || t[i] === '-') v = t[i++] === '+' ? v + term() : v - term(); return i < t.length ? null : v; }
+  catch { return null; }
+}
+const fmt = v => Number(v.toPrecision(12)).toLocaleString('uk-UA', {maximumFractionDigits: 8});
+
+/* ===== Картки, таймери ===== */
+let timers = store.get('timers', []).filter(t => t && t.end), info = null, alarm = 0, alarmEnd = 0;
+const clock = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), p = x => String(x).padStart(2, '0'); return (h ? h + ':' + p(m) : m) + ':' + p(s % 60); };
+const left = t => Math.max(0, Math.ceil((t.end - Date.now()) / 1000));
+function cards() {
+  const box = $('cards'); box.textContent = '';
+  for (const t of timers) {
+    const c = el('div', 'card' + (t.done ? ' ring' : '')), d = el('div');
+    t.view = el('b', '', t.done ? 'Час вийшов' : clock(left(t)));
+    d.append(t.view, el('span', '', t.label || 'Таймер на ' + spoken(t.total)));
+    c.append(d, t.done ? btn('Стоп', 'pill main', () => { stopAlarm(); hushIdle(); }) : btn('Скасувати', 'pill', () => { timers = timers.filter(x => x !== t); saveTimers(); }));
+    box.append(c);
+  }
+  if (info) {
+    const c = el('div', 'card text'), d = el('div');
+    d.append(el('b', '', info.title), el('span', '', info.sub)); c.append(d);
+    if (info.url) { const a = el('a', 'pill main', 'Відкрити'); a.href = info.url; a.target = '_blank'; a.rel = 'noopener'; a.onclick = () => setTimeout(() => { info = null; cards(); }, 300); c.append(a); }
+    else c.append(btn('Гаразд', 'pill', () => { info = null; cards(); }));
+    box.append(c);
+  }
+  // Сфера поступається місцем карткам
+  $('orb').style.top = Math.min(box.offsetHeight, box.parentElement.clientHeight * .5) + 'px';
+}
+function saveTimers() { store.set('timers', timers.map(({end, total, label}) => ({end, total, label}))); cards(); keepAwake(); }
+function addTimer(sec, label) { timers.push({end: Date.now() + sec * 1000, total: sec, label}); timers.sort((a, b) => a.end - b.end); saveTimers(); }
+function hushIdle() { if (state === 'speaking') { ++turn; hush(); setState('idle'); next(); } }
+function stopAlarm() {
+  if (!alarm && !timers.some(t => t.done)) return false;
+  clearInterval(alarm); alarm = 0; timers = timers.filter(t => !t.done); saveTimers(); return true;
+}
+function tick() {
+  let fired = null;
+  for (const t of timers) if (!t.done) { if (Date.now() >= t.end) { t.done = true; fired = t; } else if (t.view) t.view.textContent = clock(left(t)); }
+  if (fired) {
+    cards(); keepAwake(); clearInterval(alarm); alarmEnd = Date.now() + 40000; beep();
+    alarm = setInterval(() => { if (Date.now() > alarmEnd) { clearInterval(alarm); alarm = 0; } else beep(); }, 1500);
+    say(fired.label ? 'Нагадую: ' + fired.label + '.' : 'Час вийшов! Таймер на ' + spoken(fired.total) + ' завершено.');
+  }
+}
+setInterval(tick, 250);
+
+/* ===== Нотатки ===== */
+let notes = store.get('notes', []).filter(n => n && typeof n.text === 'string'), before = null, wantNote = false;
+function setNotes(list, undoable) {
+  before = undoable ? notes : null; notes = list;
+  const ok = store.set('notes', notes); drawNotes(); return ok;
+}
+function drawNotes() {
+  $('count').textContent = notes.length; $('undo').hidden = !before; $('clear').hidden = !notes.length;
+  const list = $('list'); list.textContent = '';
+  if (!notes.length) list.append(el('li', 'empty', 'Нотаток немає. Скажи: «Запиши нотатку купити хліб».'));
+  notes.forEach((n, i) => {
+    const li = el('li'), p = el('p', '', (i + 1) + '. ' + n.text);
+    p.append(el('small', '', new Date(n.at).toLocaleString('uk-UA', {day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'})));
+    li.append(p, btn('Видалити', 'pill', () => setNotes(notes.filter(x => x !== n), true))); list.append(li);
+  });
+}
+function addNote(text) {
+  text = text.trim(); text = text[0].toUpperCase() + text.slice(1);
+  const ok = setNotes([...notes, {text, at: Date.now()}]);
+  info = {title: text, sub: 'Нотатка ' + notes.length}; cards();
+  return ok ? pick(['Записала.', 'Готово, занотувала.', 'Є, зберегла.']) : 'Записала, але браузер не дає зберігати дані: після закриття сторінки нотатка зникне.';
+}
+function sheet(id) { for (const s of ['notes', 'calc']) $(s).hidden = s !== id; }
+$('notesBtn').onclick = () => sheet($('notes').hidden ? 'notes' : null);
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => sheet(null));
+$('clear').onclick = () => setNotes([], true);
+$('undo').onclick = () => setNotes(before);
+
+/* ===== Калькулятор ===== */
+let expr = '';
+function press(k) {
+  if (k === 'C') expr = ''; else if (k === '⌫') expr = expr.slice(0, -1);
+  else if (k === '=') { const v = compute(expr); if (v === null) return; if (!isFinite(v)) { expr = ''; $('calcOut').textContent = 'На нуль не ділиться'; return; } expr = String(Number(v.toPrecision(12))).replace('.', ','); }
+  else if (/[+×÷%]/.test(k) && !expr) return;
+  else if (/[+−×÷]/.test(k) && /[+−×÷]$/.test(expr)) expr = expr.slice(0, -1) + k;
+  else if (k === ',' && /,\d*$/.test(expr)) return;
+  else expr += k;
+  $('calcOut').textContent = expr.replace(/-/g, '−') || '0'; $('calcOut').scrollLeft = 1e6;
+}
+for (const k of ['C', '⌫', '%', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '0', ',', '=']) {
+  const b = btn(k, /[÷×−+%]/.test(k) ? 'op' : k === '=' ? 'eq' : k === '0' ? 'wide' : '', () => press(k));
+  if (k === '⌫') b.setAttribute('aria-label', 'Стерти'); $('keys').append(b);
+}
+
+/* ===== Вигляд ===== */
+const ACCENTS = [
+  ['кораловий', /корал/, '#ff8d78'], ['рожевий', /рожев/, '#ff7ab8'], ['жовтий', /жовт|золот/, '#ffd34d'], ['помаранчевий', /помаранч|оранж/, '#ff9a3d'], ['червоний', /червон/, '#ff5a5a'],
+  ['бірюзовий', /бірюз|блакит/, '#3fd6d0'], ['синій', /син[іьюя]/, '#5b9bff'], ['фіолетовий', /фіолет|пурпур/, '#a987ff'], ['зелений', /зелен/, '#6fdc8c'], ['білий', /біл[аиоу]/, '#e9e6f2']];
+let accent = store.get('accent', 0), look = store.get('look', 'dark');
+if (!ACCENTS[accent]) accent = 0;
+function paint() {
+  document.body.dataset.look = look === 'light' ? 'light' : 'dark';
+  document.body.style.setProperty('--accent', ACCENTS[accent][2]);
+  document.querySelector('meta[name=theme-color]').content = look === 'light' ? '#f7f5f3' : '#08080b';
+}
+
+/* ===== Команди ===== */
+const q = encodeURIComponent;
+const SITES = [
+  ['YouTube', /youtube|ютуб|ютюб/, 'https://www.youtube.com/'],
+  ['Google Карти', /(^| )(карт[иу]|мап[иу]|maps)( |$)/, 'https://www.google.com/maps'],
+  ['Gmail', /gmail|джимейл|пошту/, 'https://mail.google.com/'],
+  ['Перекладач', /переклада/, 'https://translate.google.com/?sl=auto&tl=uk'],
+  ['Вікіпедію', /вікіпеді|wikipedia/, 'https://uk.wikipedia.org/'],
+  ['Telegram', /telegram|телеграм/, 'https://web.telegram.org/'],
+  ['Google', /google|гугл/, 'https://www.google.com/']];
+function open(title, url) {
+  let w = null;
+  try { w = window.open(url, '_blank'); if (w) w.opener = null; } catch {}
+  if (w) return `Відкриваю ${title}.`;
+  // Після голосової команди браузери блокують нові вкладки, тому даємо кнопку
+  info = {title, sub: new URL(url).hostname, url}; cards(); sheet(null);
+  return `${title}: торкнись «Відкрити».`;
+}
+
+const TALK = [
+  [/^(привіт|вітаю|хай|здоров|добрий день|доброго дня|добрий вечір|доброго вечора|слава україні)/, t => /слава/.test(t) ? 'Героям слава!' : pick(['Привіт! Рада тебе чути. Що робимо?', 'Вітаю! Я на зв’язку.', 'Привіт-привіт! Чим допомогти?'])],
+  [/доброго ранку|добрий ранок/, ['Доброго ранку! Нехай кава буде міцною, а справи легкими.', 'Доброго ранку! З чого почнемо?']],
+  [/добраніч|на добраніч/, ['Добраніч! Гарних снів.', 'Спи міцно. Я буду тут.']],
+  [/як (справи|ти|життя|настрій|почуваєшся)|що робиш/, ['Чудово, свічуся на повну! А в тебе як?', 'Добре! Сиджу в браузері, чекаю на твої ідеї.', 'Бадьоро. Готова ставити таймери й записувати думки.']],
+  [/хто ти|як тебе (звати|звуть)|твоє ім'я/, ['Я Іскра, твоя голосова асистентка. Живу просто в браузері.']],
+  [/що (ти )?(вмієш|можеш|знаєш)|допомо|які команди/, ['Можу поставити таймер, записати нотатку, сказати час і дату, порахувати, відкрити сайт або змінити колір. Просто скажи.']],
+  [/дяку|спасибі/, ['Завжди рада!', 'Нема за що!', 'Звертайся будь-коли.']],
+  [/^(бувай|до побачення|па-па|папа|до зустрічі)/, ['Бувай! Гарного дня.', 'До зустрічі!']],
+  [/жарт|анекдот|розсміши|насміши/, ['Програміст лягає спати й ставить дві склянки: одну з водою, якщо захоче пити, і порожню, якщо не захоче.', 'Мій улюблений спорт — біг. По циклу.', 'Чому комп’ютер пішов до лікаря? Підхопив вірус.']],
+  [/цікав.*факт|розкажи (щось|факт)|здивуй/, ['Восьминіг має три серця, і два з них зупиняються, коли він пливе.', 'Мед майже не псується: у давніх гробницях знаходили тисячолітній.', 'На Венері доба триває довше, ніж рік.']],
+  [/монет/, () => pick(['Орел!', 'Решка!'])],
+  [/кубик|кості/, () => `Випало ${1 + Math.floor(Math.random() * 6)}.`],
+  [/сумно|погано мені|мені погано|втоми|важкий день/, ['Шкода це чути. Може, маленька перерва? Можу поставити таймер на десять хвилин відпочинку.', 'Обіймаю на відстані. Хочеш, розкажу жарт?']],
+  [/нудно|нудьг/, ['Тоді кинь виклик собі: таймер на п’ять хвилин і одна маленька справа. Або попроси жарт.', 'Можу розказати цікавий факт. Скажи: здивуй мене.']],
+  [/люблю тебе|кохаю|ти (класна|супер|молодець|крута|найкраща)/, ['Ой, я аж засяяла! Дякую.', 'Приємно! Ти теж чудова людина.']],
+  [/дурна|тупа|погана/, ['Прийнято, буду старатися. Спробуй сказати інакше.']],
+  [/погод/, () => open('Погода', 'https://www.google.com/search?q=' + q('погода'))],
+  [/^(так|ні|ага|угу|окей|ок|добре|зрозуміло|ясно)$/, ['Гаразд. Що далі?', 'Домовились.']]
+];
+const FALL = ['Цікаво! Але на це я ще не маю гарної відповіді.', 'Хм, тут мені бракує знань. Зате таймер чи нотатку зроблю миттю.', 'Почула тебе, та поки не знаю, що сказати.', 'Гарне питання! Мій набір відповідей замалий для нього.'];
+let hinted = false;
+
+function command(raw) { // повертає репліку або null, якщо це не команда
+  raw = apos(raw).trim(); const t = norm(raw); let m;
+
+  if (wantNote) { wantNote = false; return /^(скасуй|відміна|нічого|не треба|стоп)/.test(t) ? 'Добре, не записую.' : addNote(raw); }
+  m = raw.match(/^(?:будь ласка,?\s+)?(?:(?:запиши|запишіть|додай|створи|зроби|збережи)\s+(?:мені\s+)?(?:нову\s+)?(?:нотатку|замітку)|занотуй|запиши|запам'ятай|нотатка)(?:$|[\s:,.—-]+)(.*)$/i);
+  if (m) { if (m[1].trim()) return addNote(m[1]); wantNote = true; return 'Що записати?'; }
+
+  if (/^(стоп|зупинись|замовкни|тихо|досить|помовч|вистачить)( |$)/.test(t)) return stopAlarm() ? 'Вимкнула сигнал.' : 'Добре, мовчу.';
+  if (/таймер|(^| )(нагадай|розбуди|засічи)( |$)/.test(t)) return timerCommand(t);
+
+  if (/нотат|заміт/.test(t)) {
+    if (/поверни|віднови/.test(t)) { if (!before) return 'Немає чого повертати.'; setNotes(before); sheet('notes'); return 'Повернула нотатки.'; }
+    if (/очист|видал|зітри|стерти|прибери/.test(t)) {
+      if (!notes.length) return 'Нотаток і так немає.';
+      const n = +(digits(t).match(/\d+/) || [0])[0], last = /останн/.test(t);
+      if (n || last) { const i = last ? notes.length - 1 : n - 1; if (!notes[i]) return `Нотатки номер ${n} немає.`; setNotes(notes.filter((x, k) => k !== i), true); sheet('notes'); return 'Видалила. Якщо помилка, скажи: поверни нотатки.'; }
+      if (/нотатку|замітку/.test(t)) { sheet('notes'); return 'Яку саме? Скажи, наприклад: видали нотатку 2.'; }
+      setNotes([], true); info = null; cards(); sheet('notes'); return 'Очистила нотатки. Якщо передумаєш, скажи: поверни нотатки.';
+    }
+    sheet('notes');
+    if (!notes.length) return 'Нотаток поки немає.';
+    const tail = notes.slice(-3).map(n => n.text).join('. ');
+    return `У тебе ${notes.length} ${plural(notes.length, 'нотатка', 'нотатки', 'нотаток')}. ${notes.length > 3 ? 'Останні: ' : ''}${tail}`;
+  }
+
+  if (/(^| )(тем[ауи]|режим)( |$)/.test(t) && /світл|темн|змін|перемкн|інш/.test(t)) {
+    look = /світл/.test(t) ? 'light' : /темн/.test(t) ? 'dark' : look === 'dark' ? 'light' : 'dark';
+    store.set('look', look); paint(); return look === 'light' ? 'Тепер світла тема.' : 'Тепер темна тема.';
+  }
+  if (/кол[іь]о?р/.test(t)) {
+    const i = ACCENTS.findIndex(a => a[1].test(t));
+    if (i >= 0 || /змін|інш|постав|зроби/.test(t)) { accent = i >= 0 ? i : (accent + 1) % ACCENTS.length; store.set('accent', accent); paint(); return `Мій колір тепер ${ACCENTS[accent][0]}.`; }
+  }
+
+  const now = new Date();
+  if (/(котра|яка) (зараз |там )?година|скільки (зараз )?(часу|годин)( зараз)?$|котрий час|^час$/.test(t)) return `Зараз ${now.toLocaleTimeString('uk-UA', {hour: '2-digit', minute: '2-digit'})}.`;
+  if (/яка.*дата|яке.*число|який.*(сьогодні|завтра|вчора).*день|який.*день.*(сьогодні|завтра|вчора|тижня)|^дата$/.test(t)) {
+    const d = /завтра/.test(t) ? 1 : /вчора/.test(t) ? -1 : 0; now.setDate(now.getDate() + d);
+    const f = o => now.toLocaleDateString('uk-UA', o);
+    return `${['Вчора було', 'Сьогодні', 'Завтра буде'][d + 1]} ${f({weekday: 'long'})}, ${f({day: 'numeric', month: 'long'})} ${now.getFullYear()} року.`;
+  }
+
+  const sum = digits(t).replace(/^(скільки (це )?(буде )?|порахуй |обчисли )/, '').replace(/(помножити|помножено|множити|помнож) на/g, '*').replace(/(поділити|розділити|поділено|поділи|розділи) на/g, '/')
+    .replace(/(\d) ?[xх] ?(?=\d)/g, '$1*').replace(/плюс|додати/g, '+').replace(/мінус|відняти/g, '-').replace(/ ?(відсот\S*|процент\S*|%) від/g, '%*').replace(/ ?(відсот|процент)\S*/g, '%').replace(/(\d) ?: ?(?=\d)/g, '$1/');
+  if (/^[\d\s.,+\-−*/×÷%]+$/.test(sum) && /\d.*[+\-−*/×÷%].*\d/.test(sum)) {
+    const v = compute(sum);
+    if (v !== null) { if (!isFinite(v)) return 'На нуль ділити не можна.'; info = {title: fmt(v), sub: sum.replace(/\*/g, '×').replace(/\//g, '÷')}; cards(); return `Буде ${fmt(v)}.`; }
+  }
+
+  if ((m = raw.match(/^(?:проклади|побудуй)\s+(?:маршрут|шлях)\s+(?:до|на|в|у)\s+(.+)/i))) return open('Маршрут: ' + m[1], 'https://www.google.com/maps/dir/?api=1&destination=' + q(m[1]));
+  if ((m = raw.match(/^(?:знайди|загугли|пошукай|погугли)\s+(?:мені\s+)?(?:(?:на|в|у)\s+(ютубі|ютюбі|youtube|гуглі|google|інтернеті|карті|картах)\s+)?(.+)/i))) {
+    const where = (m[1] || '').toLowerCase();
+    return open(m[2], (/^(ют|you)/.test(where) ? 'https://www.youtube.com/results?search_query=' : /^карт/.test(where) ? 'https://www.google.com/maps/search/?api=1&query=' : 'https://www.google.com/search?q=') + q(m[2]));
+  }
+  if (/^(закрий|сховай)/.test(t)) { sheet(null); info = null; cards(); return 'Закрила.'; }
+  if (/слухай (мене )?постійно|постійно слухай/.test(t)) { if (blocked) { noSupport(); return 'Тут мікрофон недоступний.'; } fails = 0; setAlways(true); return 'Гаразд, слухаю постійно.'; }
+  if (/(перестань|припини|не) слуха/.test(t)) { setAlways(false); return 'Добре, більше не слухаю.'; }
+
+  const verb = /^(будь ласка )?(відкрий|відкрити|запусти|увімкни|включи|покажи|зайди)( |$)/.test(t), short = t.split(' ').length < 3;
+  if (/калькулятор/.test(t)) { sheet('calc'); return 'Калькулятор готовий.'; }
+  if (verb || short) { const s = SITES.find(x => x[1].test(t)); if (s) return open(s[0], s[2]); }
+  if (/^(відкрий|запусти)( |$)/.test(t)) { const what = raw.replace(/^\S+\s*/, ''); return what ? open('Пошук: ' + what, 'https://www.google.com/search?q=' + q(what)) : 'Що відкрити?'; }
+
+  const s = TALK.find(x => x[0].test(t));
+  return s ? typeof s[1] === 'function' ? s[1](t) : pick(s[1]) : null;
+}
+
+function timerCommand(t) {
+  if (/скасуй|зупини|вимкни|видали|прибери|відміни|очисти/.test(t)) {
+    if (stopAlarm()) return 'Вимкнула сигнал.';
+    if (!timers.length) return 'Активних таймерів немає.';
+    const n = timers.length; timers = []; saveTimers(); return n > 1 ? 'Скасувала всі таймери.' : 'Скасувала таймер.';
+  }
+  if (/скільки|залиши/.test(t)) { const a = timers.find(x => !x.done); return a ? `Залишилось ${left(a) === 0 ? 'менше секунди' : spoken(left(a)).replace(/годину/, 'година').replace(/хвилину/, 'хвилина').replace(/секунду/, 'секунда')}.` : 'Активних таймерів немає.'; }
+  const {sec, rest} = duration(t);
+  if (!sec) return 'На скільки? Скажи, наприклад: постав таймер на 5 хвилин.';
+  if (sec > 86400) return 'Це задовго: найбільше можу засікти добу.';
+  const label = /нагадай/.test(t) ? rest.replace(/(^| )(нагадай|мені|через|будь ласка|про те)(?= |$)/g, ' ').replace(/\s+/g, ' ').trim() : '';
+  addTimer(sec, label); sheet(null);
+  return label ? `Нагадаю через ${spoken(sec)}.` : `Поставила таймер на ${spoken(sec)}.`;
+}
+
+async function handle(raw) {
+  dropRec(); hush(); const my = ++turn;
+  $('me').textContent = raw; $('bot').textContent = '…'; setState('thinking'); info = null; cards();
+  await new Promise(r => setTimeout(r, 750));
+  if (my !== turn) return;
+  let a;
+  try {
+    a = command(raw);
+    if (a === null) a = await askAI(raw);
+  } catch (e) { console.error(e); a = 'Ой, щось пішло не так. Спробуй ще раз.'; }
+  if (my !== turn) return;
+  if (a === null) {
+    a = pick(FALL);
+    if (!hinted) { hinted = true; info = {title: 'Хочеш відповіді на будь-що?', sub: 'Підключи API: вкажи адресу свого сервера в AI_URL на початку скрипта.'}; cards(); }
+  }
+  say(a);
+}
+
+for (const c of ['Котра година?', 'Постав таймер на 1 хвилину', 'Запиши нотатку купити хліб', 'Покажи нотатки', 'Відкрий калькулятор', 'Зміни колір', 'Розкажи жарт'])
+  $('chips').append(btn(c, 'pill', () => { prime(); handle(c); }));
+
+/* ===== Сфера (WebGL, із запасним варіантом на CSS) ===== */
+const LOOKS = { // два кольори, швидкість, обертання, хвилі, дихання
+  idle: {a: null, b: [1, .93, .88], speed: .22, spin: .12, wave: 0, breath: 1},
+  listening: {a: [.05, .5, 1], b: [.35, 1, .95], speed: .5, spin: .3, wave: 1, breath: .3},
+  thinking: {a: [.42, .16, 1], b: [.95, .55, 1], speed: .8, spin: 2.6, wave: 0, breath: .2},
+  speaking: {a: [.05, .75, .42], b: [1, 1, 1], speed: .7, spin: .35, wave: .25, breath: .2}};
+const FRAG = `precision highp float;
+uniform vec2 res;uniform vec3 a,b;uniform float t,rot,lv,wave,size,light;
+float h(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float n(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
+return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float fbm(vec3 p){return n(p)*.55+n(p*2.1+3.)*.29+n(p*4.3+7.)*.16;}
+void main(){
+ vec2 p=(gl_FragCoord.xy*2.-res)/min(res.x,res.y);p.y-=.02;
+ float d=length(p),an=atan(p.y,p.x);
+ float R=size*(1.+lv*.09)+(sin(an*5.+t*9.)*.5+sin(an*8.-t*7.)*.5)*wave*(.006+lv*.022);
+ float r=d/R,px=3./min(res.x,res.y);
+ vec3 c=vec3(0);float al=0.;
+ float fade=smoothstep(1.02,.7,d);
+ float g=exp(-max(d-R,0.)*6.)*(.42+lv*.4)*fade;
+ c=mix(a,b,.15)*g;al=g*mix(.35,1.,light);
+ for(int i=0;i<3;i++){float k=fract(t*.55+float(i)/3.);float ring=exp(-pow((d-R-k*(.95-R))*42.,2.))*(1.-k)*wave*(.3+lv*.7)*fade;c+=b*mix(vec3(1),a,light)*ring;al+=ring;}
+ if(r<1.02){
+  float rr=min(r,1.);vec3 s=vec3(p/R,sqrt(1.-rr*rr));
+  float cs=cos(rot),sn=sin(rot);vec3 w=vec3(cs*s.x+sn*s.z,s.y,-sn*s.x+cs*s.z);
+  float w1=fbm(w*1.5+vec3(0,t,0));
+  float f=fbm(w*1.9+w1*2.6+vec3(t*.6,0,-t*.4));
+  float v=smoothstep(.3,.72,f);
+  vec3 o=mix(a*.22,a,v);o=mix(o,b,smoothstep(.55,.85,f+lv*.12)*.85);
+  float fr=pow(1.-s.z,2.6);o+=mix(a,b,.45)*fr*.75;
+  o+=vec3(1)*pow(max(dot(s,normalize(vec3(-.45,.6,.75))),0.),22.)*.35;
+  o*=.8+.35*dot(s,normalize(vec3(-.3,.6,.7)));o*=1.+lv*.25;
+  float m=smoothstep(R+px*.5,R-px*.5,d);c=mix(c,clamp(o,0.,1.),m);al=mix(al,1.,m);
+ }
+ al=clamp(al,0.,1.);al=max(al,min(1.,max(c.r,max(c.g,c.b))));gl_FragColor=vec4(min(c,vec3(1)),al);}`;
+const cv = $('gl'), orb = $('orb'), calm = matchMedia('(prefers-reduced-motion:reduce)');
+let gl = null, U = {};
+try {
+  gl = cv.getContext('webgl', {alpha: true, premultipliedAlpha: true, antialias: false});
+  const prog = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0,1);}'], [gl.FRAGMENT_SHADER, FRAG]]) {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(prog, s);
+  }
+  gl.linkProgram(prog); if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('link');
+  gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  for (const k of ['res', 'a', 'b', 't', 'rot', 'lv', 'wave', 'size', 'light']) U[k] = gl.getUniformLocation(prog, k);
+} catch (e) { console.warn('WebGL недоступний', e); gl = null; orb.classList.add('flat'); }
+cv.addEventListener('webglcontextlost', () => { gl = null; orb.classList.add('flat'); });
+
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+const cur = {a: rgb(ACCENTS[accent][2]), b: [1, .93, .88], speed: .2, spin: .1, wave: 0, breath: 1}, eyes = document.querySelector('.eyes');
+let phase = 0, rot = 0, lv = 0, then = performance.now();
+function frame(ms) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(.05, (ms - then) / 1000), sec = ms / 1000; then = ms;
+  const to = LOOKS[state], k = 1 - Math.exp(-dt * 5), slow = calm.matches ? .3 : 1;
+  const a = to.a || rgb(ACCENTS[accent][2]).map(x => x * .92);
+  for (let i = 0; i < 3; i++) { cur.a[i] += (a[i] - cur.a[i]) * k; cur.b[i] += (to.b[i] - cur.b[i]) * k; }
+  for (const p of ['speed', 'spin', 'wave', 'breath']) cur[p] += (to[p] - cur[p]) * k;
+  phase += dt * cur.speed * slow; rot += dt * cur.spin * slow;
+  // Ритм: межі слів від синтезатора плюс м'який «складовий» пульс
+  const pulse = state === 'speaking' ? .2 + .55 * Math.abs(Math.sin(sec * 8.5)) * (.5 + .5 * Math.sin(sec * 2.7)) : state === 'listening' ? .18 + .1 * Math.sin(sec * 4) : 0;
+  level *= Math.exp(-dt * 4);
+  lv += (Math.max(pulse, level) * slow - lv) * (1 - Math.exp(-dt * 14));
+  if (!$('notes').hidden || !$('calc').hidden) return; // сферу закрито панеллю
+  const size = .6 * (1 + Math.sin(sec * 1.4) * .035 * cur.breath * slow);
+  eyes.style.scale = (1 + lv * .12).toFixed(3);
+  if (!gl) { orb.style.setProperty('--lv', (lv + Math.sin(sec * 1.4) * .25 * cur.breath).toFixed(3)); return; }
+  const dpr = Math.min(devicePixelRatio || 1, 1.75), w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+  if (!w || !h) return;
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; gl.viewport(0, 0, w, h); }
+  gl.uniform2f(U.res, w, h); gl.uniform3fv(U.a, cur.a); gl.uniform3fv(U.b, cur.b);
+  gl.uniform1f(U.t, phase % 1000); gl.uniform1f(U.rot, rot % 6.28318); gl.uniform1f(U.lv, lv);
+  gl.uniform1f(U.wave, cur.wave); gl.uniform1f(U.size, size); gl.uniform1f(U.light, look === 'light' ? 1 : 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+paint(); drawNotes(); saveTimers(); if (blocked) { $('bot').textContent = 'Привіт! Напиши мені команду.'; noSupport(); } requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
