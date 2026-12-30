@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Іскра, голосовий асистент</title>
-<meta name="claude:search" content="Ukrainian-language voice assistant for a phone screen: a glowing animated sphere with eyes that breathes, listens, thinks and speaks. Tap the microphone or type to set timers, save notes, ask the time, calculate, open sites and change the look. Dark, minimal, Siri-like voice orb.">
+<meta name="claude:search" content="Ukrainian-language voice assistant for a phone screen: a glowing animated sphere with eyes that breathes, listens, thinks and speaks. Tap the microphone or type to chat with Claude, set timers, save notes, ask the time, calculate, open sites and change the look. Dark, minimal, Siri-like voice orb.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#08080b">
 <style>
@@ -140,20 +140,57 @@ svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-lin
 
 <script>
 {
-/* ===== Підключення справжнього ШІ (необов'язково) =====
-   Вкажи адресу СВОГО сервера: він отримає POST {"text": "..."} і має повернути {"reply": "..."}.
-   Не вставляй сюди секретний ключ API: його побачить кожен, хто відкриє сторінку. */
+/* ===== Справжній ШІ (Claude) =====
+   1. На сторінці claude.ai працює вбудований доступ (claude.use('sample')), ключ не потрібен.
+   2. На своєму хостингу запусти server.js: він сам підставить адресу нижче й тримає ключ у себе.
+   Ключ API в цей файл не вставляй: його побачить кожен, хто відкриє сторінку. */
 const AI_URL = '';
+const PERSONA = `Ти Іскра, жива й дотепна голосова асистентка у браузері телефона. Про себе говориш у жіночому роді, до людини звертаєшся на «ти», не вгадуючи її стать.
+Твою відповідь прочитає вголос синтезатор, тому пиши звичайним розмовним текстом: без списків, розмітки, посилань та емодзі. Зазвичай вистачає одного-трьох речень; розгорни відповідь, лише якщо про це просять. Відповідай українською, якщо не просять іншої мови.
+Текст надходить із розпізнавання мови й може містити помилки: здогадуйся за змістом, а якщо зовсім незрозуміло, коротко перепитай.
+На початку кожної репліки в дужках стоїть її дата й час. Доступу до інтернету в тебе немає: про погоду, новини чи ціни чесно скажи, що свіжих даних не маєш.
+Дії виконує сам застосунок за точними фразами, ти їх виконати не можеш і ніколи не кажи, що виконала. Якщо людина хоче дію, підкажи фразу: «Постав таймер на 5 хвилин», «Нагадай через 10 хвилин ...», «Запиши нотатку ...», «Покажи нотатки», «Відкрий YouTube», «Знайди ...», «Скільки буде ...», «Зміни колір», «Зміни тему на світлу».`;
 
-async function askAI(text) {
-  if (!AI_URL) return null;
-  const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
+let sample = null, asking = null, talk = [];
+const sampleReady = window.claude && claude.use ? claude.use('sample').then(x => { sample = x; }, () => {}) : Promise.resolve();
+const hasAI = () => !!(sample || AI_URL);
+
+// Код доступу до свого сервера: відкрий сторінку як https://адреса/#код
+let code = '';
+if (AI_URL) {
   try {
-    const r = await fetch(AI_URL, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text}), signal: c.signal});
-    if (!r.ok) throw new Error(r.status);
-    return String((await r.json()).reply || '') || null;
-  } catch (e) { return 'Не вдалося зв’язатися з сервером ШІ. Спробуй ще раз трохи згодом.'; }
-  finally { clearTimeout(t); }
+    if (location.hash.length > 1) { localStorage.setItem('iskra.code', decodeURIComponent(location.hash.slice(1))); history.replaceState(null, '', location.pathname); }
+    code = localStorage.getItem('iskra.code') || '';
+  } catch {}
+}
+
+// Повертає {text} з відповіддю, {error} з поясненням або null, якщо ШІ тут немає
+async function askAI(text) {
+  await Promise.race([sampleReady, new Promise(r => setTimeout(r, 4000))]);
+  if (!hasAI()) return null;
+  const c = asking = new AbortController(), t = setTimeout(() => c.abort(), 60000);
+  const at = new Date().toLocaleString('uk-UA', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'});
+  const messages = [...talk, {role: 'user', content: `(${at}) ${text}`}];
+  try {
+    let reply;
+    if (sample) {
+      const [first, ...rest] = messages;
+      reply = (await sample([{role: 'user', content: PERSONA + '\n\nРозмова починається.\n\n' + first.content}, ...rest], {signal: c.signal, cache: false})).text;
+    } else {
+      const res = await fetch(AI_URL, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Access-Code': encodeURIComponent(code)}, body: JSON.stringify({messages}), signal: c.signal});
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) return {error: j.error || 'Сервер ШІ зараз не відповідає. Спробуй трохи згодом.'};
+      reply = j.reply;
+    }
+    reply = String(reply || '').replace(/[*_#`]+/g, '').trim();
+    if (!reply) return {error: 'Не вийшло сформулювати відповідь. Спробуй спитати інакше.'};
+    talk = [...messages, {role: 'assistant', content: reply}].slice(-16);
+    return {text: reply};
+  } catch (e) {
+    if (e && e.code === 'not_granted') { sample = null; return AI_URL ? askAI(text) : null; }
+    if (e && e.code === 'rate_limited') return {error: 'Забагато запитів до ШІ. Зачекай хвилинку.'};
+    return {error: c.signal.aborted ? 'ШІ думає задовго. Спробуй ще раз.' : 'Не вдалося зв’язатися з ШІ. Перевір інтернет і спробуй ще раз.'};
+  } finally { clearTimeout(t); if (asking === c) asking = null; }
 }
 
 /* ===== Дрібні помічники ===== */
@@ -218,7 +255,7 @@ function prime() {
   primed = true;
   try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); } catch {}
 }
-function hush() { clearTimeout(speakTimer); utter = null; if (synth) try { synth.cancel(); } catch {} }
+function hush() { if (asking) asking.abort(); clearTimeout(speakTimer); utter = null; if (synth) try { synth.cancel(); } catch {} }
 
 function say(text) {
   hush(); dropRec();
@@ -602,6 +639,11 @@ function command(raw) { // повертає репліку або null, якщо
   if (verb || short) { const s = SITES.find(x => x[1].test(t)); if (s) return open(s[0], s[2]); }
   if (/^(відкрий|запусти)( |$)/.test(t)) { const what = raw.replace(/^\S+\s*/, ''); return what ? open('Пошук: ' + what, 'https://www.google.com/search?q=' + q(what)) : 'Що відкрити?'; }
 
+  if (/^(забудь|почн(и|імо)) (розмову|все|нову|спочатку|заново)/.test(t)) { talk = []; return 'Гаразд, почнімо з чистого аркуша.'; }
+  if (/монет|кубик|кості|погод/.test(t) || !hasAI()) return smallTalk(t);
+  return null; // решту вирішує ШІ
+}
+function smallTalk(t) {
   const s = TALK.find(x => x[0].test(t));
   return s ? typeof s[1] === 'function' ? s[1](t) : pick(s[1]) : null;
 }
@@ -629,17 +671,17 @@ async function handle(raw) {
   let a;
   try {
     a = command(raw);
-    if (a === null) a = await askAI(raw);
+    if (a === null) { const r = await askAI(raw); a = r ? r.text || r.error : smallTalk(norm(raw)); }
   } catch (e) { console.error(e); a = 'Ой, щось пішло не так. Спробуй ще раз.'; }
   if (my !== turn) return;
   if (a === null) {
     a = pick(FALL);
-    if (!hinted) { hinted = true; info = {title: 'Хочеш відповіді на будь-що?', sub: 'Підключи API: вкажи адресу свого сервера в AI_URL на початку скрипта.'}; cards(); }
+    if (!hinted) { hinted = true; info = {title: 'ШІ тут не підключено', sub: 'Працюють лише вбудовані команди. Щоб говорити про будь-що, запусти застосунок через server.js.'}; cards(); }
   }
   say(a);
 }
 
-for (const c of ['Котра година?', 'Постав таймер на 1 хвилину', 'Запиши нотатку купити хліб', 'Покажи нотатки', 'Відкрий калькулятор', 'Зміни колір', 'Розкажи жарт'])
+for (const c of ['Котра година?', 'Постав таймер на 1 хвилину', 'Запиши нотатку купити хліб', 'Покажи нотатки', 'Відкрий калькулятор', 'Зміни колір', 'Розкажи жарт', 'Чому небо блакитне?'])
   $('chips').append(btn(c, 'pill', () => { prime(); handle(c); }));
 
 /* ===== Сфера (WebGL, із запасним варіантом на CSS) ===== */
