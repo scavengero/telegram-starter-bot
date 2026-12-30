@@ -6,6 +6,11 @@
 <meta name="claude:search" content="Ukrainian-language voice assistant for a phone screen: a glowing animated sphere with eyes that breathes, listens, thinks and speaks. Tap the microphone or type to chat with Claude, set timers, save notes, ask the time, calculate, open sites and change the look. Dark, minimal, Siri-like voice orb.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#08080b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="Іскра">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0}
@@ -25,6 +30,8 @@ button{cursor:pointer;border:0;background:none;touch-action:manipulation}
 header{display:flex;align-items:center;justify-content:space-between;min-height:44px}
 h1{font-size:17px;font-weight:600;margin:0}
 header button{min-height:44px;padding:0 4px;color:var(--dim)}
+nav{display:flex;gap:14px}
+.sheet p{margin:0 0 12px}.sheet .body{flex:1;overflow:auto}.sheet a{color:inherit}
 #count{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
 
 .stage{flex:1;min-height:0;position:relative;margin:0 -16px}
@@ -99,7 +106,7 @@ svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-lin
 <div class="app">
   <header>
     <h1>Іскра</h1>
-    <button id="notesBtn" type="button">Нотатки <span id="count">0</span></button>
+    <nav><button id="installBtn" type="button" hidden>Встановити</button><button id="keyBtn" type="button" hidden>ШІ</button><button id="notesBtn" type="button">Нотатки <span id="count">0</span></button></nav>
   </header>
 
   <main class="stage">
@@ -114,6 +121,22 @@ svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-lin
       <header><h2>Калькулятор</h2><button type="button" data-close>Закрити</button></header>
       <output id="calcOut">0</output>
       <div class="keys" id="keys"></div>
+    </section>
+    <section class="sheet" id="install" aria-label="Встановлення" hidden>
+      <header><h2>Встановити на телефон</h2><button type="button" data-close>Закрити</button></header>
+      <div class="body">
+        <p><b>iPhone, Safari:</b> торкнись «Поділитися», потім «На початковий екран». Якщо з іконки Іскра тебе не чує, додай її ще раз, вимкнувши «Відкривати як вебпрограму».</p>
+        <p><b>Android, Chrome:</b> меню з трьома крапками, потім «Додати на головний екран» або «Встановити».</p>
+      </div>
+    </section>
+    <section class="sheet" id="ai" aria-label="Підключення ШІ" hidden>
+      <header><h2>Підключення ШІ</h2><button type="button" data-close>Закрити</button></header>
+      <div class="body">
+        <p id="keyState"></p>
+        <p>Ключ створюється в <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Claude Console</a>. Він зберігається лише в цьому браузері й надсилається тільки до Claude. Запити оплачуються з твого рахунку, тож постав там ліміт витрат.</p>
+        <form id="keyForm"><input id="key" type="password" placeholder="sk-ant-…" aria-label="Ключ API" autocomplete="off"><button class="pill main">Зберегти</button></form>
+        <button type="button" class="pill" id="keyDrop">Видалити ключ</button>
+      </div>
     </section>
   </main>
 
@@ -142,7 +165,8 @@ svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-lin
 {
 /* ===== Справжній ШІ (Claude) =====
    1. На сторінці claude.ai працює вбудований доступ (claude.use('sample')), ключ не потрібен.
-   2. На своєму хостингу запусти server.js: він сам підставить адресу нижче й тримає ключ у себе.
+   2. На звичайному хостингу власник вводить свій ключ через кнопку «ШІ»: він лежить лише в його браузері.
+   3. На своєму сервері запусти server.js: він сам підставить адресу нижче й тримає ключ у себе.
    Ключ API в цей файл не вставляй: його побачить кожен, хто відкриє сторінку. */
 const AI_URL = '';
 const PERSONA = `Ти Іскра, жива й дотепна голосова асистентка у браузері телефона. Про себе говориш у жіночому роді, до людини звертаєшся на «ти», не вгадуючи її стать.
@@ -151,9 +175,12 @@ const PERSONA = `Ти Іскра, жива й дотепна голосова а
 На початку кожної репліки в дужках стоїть її дата й час. Доступу до інтернету в тебе немає: про погоду, новини чи ціни чесно скажи, що свіжих даних не маєш.
 Дії виконує сам застосунок за точними фразами, ти їх виконати не можеш і ніколи не кажи, що виконала. Якщо людина хоче дію, підкажи фразу: «Постав таймер на 5 хвилин», «Нагадай через 10 хвилин ...», «Запиши нотатку ...», «Покажи нотатки», «Відкрий YouTube», «Знайди ...», «Скільки буде ...», «Зміни колір», «Зміни тему на світлу».`;
 
-let sample = null, asking = null, talk = [];
-const sampleReady = window.claude && claude.use ? claude.use('sample').then(x => { sample = x; }, () => {}) : Promise.resolve();
-const hasAI = () => !!(sample || AI_URL);
+const inClaude = !!(window.claude && claude.use); // сторінка всередині claude.ai або застосунку Claude
+let sample = null, tts = null, asking = null, talk = [], ownKey = '';
+try { if (!inClaude) ownKey = localStorage.getItem('iskra.key') || ''; } catch {}
+const ttsReady = inClaude ? claude.use('tts').then(x => { tts = x; }, () => {}) : Promise.resolve();
+const sampleReady = inClaude ? claude.use('sample').then(x => { sample = x; }, () => {}) : Promise.resolve();
+const hasAI = () => !!(sample || AI_URL || ownKey);
 
 // Код доступу до свого сервера: відкрий сторінку як https://адреса/#код
 let code = '';
@@ -176,6 +203,17 @@ async function askAI(text) {
     if (sample) {
       const [first, ...rest] = messages;
       reply = (await sample([{role: 'user', content: PERSONA + '\n\nРозмова починається.\n\n' + first.content}, ...rest], {signal: c.signal, cache: false})).text;
+    } else if (!AI_URL) {
+      const res = await fetch('https://api.anthropic.com/v1/messages', {method: 'POST', signal: c.signal,
+        headers: {'Content-Type': 'application/json', 'x-api-key': ownKey, 'anthropic-version': '2023-06-01', 'anthropic-beta': 'server-side-fallback-2026-07-01', 'anthropic-dangerous-direct-browser-access': 'true'},
+        body: JSON.stringify({model: 'claude-opus-5-6', max_tokens: 16000, output_config: {effort: 'low'}, fallbacks: 'default', system: PERSONA, messages})});
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        console.error('Claude', res.status, j.error && j.error.message);
+        return {error: res.status === 401 || res.status === 403 ? 'Claude не прийняв ключ. Торкнись «ШІ» вгорі й перевір його.' : res.status === 429 ? 'Забагато запитів до ШІ. Зачекай хвилинку.' : res.status === 400 ? 'Claude відхилив запит. Перевір, чи є кошти на рахунку Claude Console.' : 'Claude зараз не відповідає. Спробуй трохи згодом.'};
+      }
+      if (j.stop_reason === 'refusal') return {error: 'На це я не можу відповісти. Спитай щось інше.'};
+      reply = (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
     } else {
       const res = await fetch(AI_URL, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Access-Code': encodeURIComponent(code)}, body: JSON.stringify({messages}), signal: c.signal});
       const j = await res.json().catch(() => ({}));
@@ -255,7 +293,7 @@ function prime() {
   primed = true;
   try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); } catch {}
 }
-function hush() { if (asking) asking.abort(); clearTimeout(speakTimer); utter = null; if (synth) try { synth.cancel(); } catch {} }
+function hush() { if (asking) asking.abort(); clearTimeout(speakTimer); utter = null; if (tts) try { Promise.resolve(tts.stop()).catch(() => {}); } catch {} if (synth) try { synth.cancel(); } catch {} }
 
 function say(text) {
   hush(); dropRec();
@@ -263,6 +301,20 @@ function say(text) {
   $('bot').textContent = text; setState('speaking');
   const done = () => { if (my !== turn) return; hush(); setState('idle'); next(); };
   const readTime = 900 + text.length * 55;
+  // У Claude системний голос часто недоступний, тому спершу пробуємо голос Claude
+  if (inClaude) {
+    Promise.race([ttsReady, new Promise(r => setTimeout(r, 2500))]).then(async () => {
+      if (my !== turn) return;
+      if (!tts) return systemVoice();
+      clearTimeout(speakTimer); speakTimer = setTimeout(done, 15000 + text.length * 140);
+      try { await tts.speak(text.slice(0, 2000)); done(); }
+      catch (e) { if (my !== turn) return; console.warn('tts', e && e.code); if (e && e.code === 'viewer_stopped') return done(); if (e && e.code === 'not_granted') tts = null; systemVoice(); }
+    });
+    return;
+  }
+  systemVoice();
+  function systemVoice() {
+  clearTimeout(speakTimer);
   if (!synth) { speakTimer = setTimeout(done, readTime); return; }
   if (!voice) loadVoice();
   if (!voice && !voiceWarned && synth.getVoices().length) {
@@ -278,11 +330,15 @@ function say(text) {
   // Якщо система мовчить і подій немає, не зависаємо
   speakTimer = setTimeout(done, Math.max(4000, readTime));
   setTimeout(() => { if (my === turn) try { synth.speak(u); } catch { u.onerror(); } }, 40);
+  }
 }
 
 /* ===== Розпізнавання ===== */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, blocked = !SR, fails = 0, relisten = 0;
+let rec = null, blocked = !SR, fails = 0, relisten = 0, silent = 0;
+const standalone = matchMedia('(display-mode:standalone)').matches || navigator.standalone === true;
+const APP_MIC = 'Застосунок Claude не дає сторінкам мікрофон. Торкнись поля нижче й диктуй кнопкою мікрофона на клавіатурі. Щоб говорити напряму, відкрий цю сторінку в Chrome або Safari.';
+const ICON_MIC = 'З іконки на екрані iPhone може не чути. Відкрий Іскру в Safari або додай іконку ще раз, вимкнувши «Відкривати як вебпрограму».';
 const NO_MIC = 'Команди можна писати в полі нижче.';
 const ERR = {
   'not-allowed': 'Доступ до мікрофона заборонено. Дозволь його в налаштуваннях сайту й торкнись мікрофона ще раз. ' + NO_MIC,
@@ -301,9 +357,12 @@ function showText(on, focus) {
   if (on && focus) $('text').focus();
 }
 function micFailed(code) {
-  setAlways(false); setState('idle'); showText(true); notice(ERR[code] || 'Не вдалося почути тебе. ' + NO_MIC);
+  setAlways(false); setState('idle'); showText(true); 
+  if (inClaude && !/network|audio-capture|language/.test(code)) { blocked = true; return noSupport(); }
+  notice(standalone && navigator.standalone && code !== 'network' ? ICON_MIC : ERR[code] || 'Мікрофон не відповідає. ' + NO_MIC);
 }
 function noSupport() {
+  if (inClaude) { notice(APP_MIC); return showText(true); }
   notice((window.isSecureContext ? 'Цей браузер не вміє розпізнавати мову. Відкрий сторінку в Chrome або Safari.' : 'Мікрофон працює лише на сторінках https. Відкрий застосунок за адресою https.') + ' ' + NO_MIC);
   showText(true);
 }
@@ -326,6 +385,7 @@ function listen() {
     fails = Date.now() - started < 1200 ? fails + 1 : 0;
     setState('idle');
     if (always && fails > 6) return micFailed('');
+    if (++silent > 1 && navigator.standalone) notice(ICON_MIC);
     if (!always) $('bot').textContent = 'Нічого не почула. Торкнись мікрофона і спробуй ще раз.';
     next();
   };
@@ -333,6 +393,9 @@ function listen() {
   const quiet = ms => { clearTimeout(r.quiet); r.quiet = setTimeout(() => { try { r.stop(); } catch {} r.quiet = setTimeout(() => { if (rec === r) { try { r.abort(); } catch {} finish(); } }, 1500); }, ms); };
   r.finishSoon = () => quiet(0);
 
+  // Дехто ні вмикає мікрофон, ні повідомляє про помилку
+  r.quiet = setTimeout(() => { if (rec === r) { dropRec(); micFailed(''); } }, 10000);
+  $('bot').textContent = 'Вмикаю мікрофон…';
   r.onstart = () => { if (rec !== r) return; started = Date.now(); setState('listening'); $('me').textContent = ''; $('bot').textContent = 'Слухаю…'; notice(''); quiet(12000); };
   r.onspeechstart = () => bump(.8);
   r.onresult = e => {
@@ -342,7 +405,7 @@ function listen() {
       const t = x[0].transcript.trim();
       out = t.toLowerCase().startsWith(out.toLowerCase()) ? t : out + ' ' + t;
     }
-    heard = out; $('me').textContent = heard; $('bot').textContent = ''; bump(1); quiet(1800);
+    silent = 0; heard = out; $('me').textContent = heard; $('bot').textContent = ''; bump(1); quiet(1800);
   };
   r.onerror = e => { err = e.error; };
   r.onend = finish;
@@ -368,13 +431,15 @@ async function keepAwake() {
 $('mic').onclick = () => {
   prime();
   if (state === 'listening' && rec) { if (always) { setAlways(false); dropRec(); setState('idle'); $('bot').textContent = 'Більше не слухаю.'; } else rec.finishSoon(); return; }
-  if (rec) return; // чекаємо на дозвіл мікрофона
+  if (rec && inClaude) { dropRec(); micFailed(''); return $('text').focus(); }
+  if (rec) { dropRec(); $('bot').textContent = 'Скасовано. Торкнись мікрофона ще раз.'; return; } // ще вмикався
+  if (blocked) { noSupport(); return $('text').focus(); } // відкриває клавіатуру, де можна диктувати
   fails = 0; stopAlarm(); listen();
 };
 $('always').onclick = () => {
   prime();
   if (always) { setAlways(false); if (rec) { dropRec(); setState('idle'); $('bot').textContent = 'Більше не слухаю постійно.'; } return; }
-  if (blocked) return noSupport();
+  if (blocked) { noSupport(); return $('text').focus(); }
   setAlways(true); fails = 0; if (state === 'idle') listen();
 };
 $('kbd').onclick = () => showText($('form').hidden, true);
@@ -500,11 +565,40 @@ function addNote(text) {
   info = {title: text, sub: 'Нотатка ' + notes.length}; cards();
   return ok ? pick(['Записала.', 'Готово, занотувала.', 'Є, зберегла.']) : 'Записала, але браузер не дає зберігати дані: після закриття сторінки нотатка зникне.';
 }
-function sheet(id) { for (const s of ['notes', 'calc']) $(s).hidden = s !== id; }
+function sheet(id) { document.querySelectorAll('.sheet').forEach(s => { s.hidden = s.id !== id; }); }
 $('notesBtn').onclick = () => sheet($('notes').hidden ? 'notes' : null);
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => sheet(null));
 $('clear').onclick = () => setNotes([], true);
 $('undo').onclick = () => setNotes(before);
+
+/* ===== Встановлення і ключ ШІ ===== */
+let installer = null;
+const https = location.protocol === 'https:' || location.hostname === 'localhost';
+if (!inClaude && https && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+$('installBtn').hidden = inClaude || !https || standalone;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; });
+addEventListener('appinstalled', () => { $('installBtn').hidden = true; sheet(null); });
+$('installBtn').onclick = async () => {
+  if (!installer) return sheet($('install').hidden ? 'install' : null);
+  const p = installer; installer = null; p.prompt(); await p.userChoice;
+};
+function drawKey() {
+  $('keyBtn').hidden = inClaude || !!AI_URL; $('keyDrop').hidden = !ownKey;
+  $('keyState').textContent = ownKey ? 'ШІ підключено: можна говорити про будь-що.' : 'Встав ключ API, і на довільні фрази відповідатиме Claude.';
+}
+function saveKey(k) {
+  ownKey = k; talk = []; $('key').value = '';
+  try { k ? localStorage.setItem('iskra.key', k) : localStorage.removeItem('iskra.key'); } catch {}
+  drawKey();
+}
+$('keyBtn').onclick = () => sheet($('ai').hidden ? 'ai' : null);
+$('keyDrop').onclick = () => saveKey('');
+$('keyForm').onsubmit = e => {
+  e.preventDefault(); const k = $('key').value.trim();
+  if (!/^sk-ant-[\w-]+$/.test(k)) { $('keyState').textContent = 'Це не схоже на ключ Claude: він починається з sk-ant-.'; return; }
+  saveKey(k); sheet(null); say('Готово, ШІ підключено.');
+};
+drawKey();
 
 /* ===== Калькулятор ===== */
 let expr = '';
@@ -676,7 +770,7 @@ async function handle(raw) {
   if (my !== turn) return;
   if (a === null) {
     a = pick(FALL);
-    if (!hinted) { hinted = true; info = {title: 'ШІ тут не підключено', sub: 'Працюють лише вбудовані команди. Щоб говорити про будь-що, запусти застосунок через server.js.'}; cards(); }
+    if (!hinted) { hinted = true; info = {title: 'ШІ тут не підключено', sub: inClaude ? 'Дозволь сторінці звертатися до Claude, і зможемо говорити про будь-що.' : 'Торкнись «ШІ» вгорі й додай ключ, щоб говорити про будь-що.'}; cards(); }
   }
   say(a);
 }
@@ -752,7 +846,7 @@ function frame(ms) {
   const pulse = state === 'speaking' ? .2 + .55 * Math.abs(Math.sin(sec * 8.5)) * (.5 + .5 * Math.sin(sec * 2.7)) : state === 'listening' ? .18 + .1 * Math.sin(sec * 4) : 0;
   level *= Math.exp(-dt * 4);
   lv += (Math.max(pulse, level) * slow - lv) * (1 - Math.exp(-dt * 14));
-  if (!$('notes').hidden || !$('calc').hidden) return; // сферу закрито панеллю
+  if (document.querySelector('.sheet:not([hidden])')) return; // сферу закрито панеллю
   const size = .6 * (1 + Math.sin(sec * 1.4) * .035 * cur.breath * slow);
   eyes.style.scale = (1 + lv * .12).toFixed(3);
   if (!gl) { orb.style.setProperty('--lv', (lv + Math.sin(sec * 1.4) * .25 * cur.breath).toFixed(3)); return; }
@@ -764,7 +858,7 @@ function frame(ms) {
   gl.uniform1f(U.wave, cur.wave); gl.uniform1f(U.size, size); gl.uniform1f(U.light, look === 'light' ? 1 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
-paint(); drawNotes(); saveTimers(); if (blocked) { $('bot').textContent = 'Привіт! Напиши мені команду.'; noSupport(); } requestAnimationFrame(frame);
+paint(); drawNotes(); saveTimers(); if (blocked) { $('bot').textContent = 'Привіт! Напиши або надиктуй мені щось.'; noSupport(); } requestAnimationFrame(frame);
 }
 </script>
 </body>

@@ -15,6 +15,10 @@ if (CODE.length < 8) {
 const client = new Anthropic({ timeout: 50_000, maxRetries: 1 })
 const source = readFileSync(new URL("./index.html", import.meta.url), "utf8")
 const page = source.replace("const AI_URL = '';", "const AI_URL = 'api/ask';")
+const files = Object.fromEntries([
+  ["manifest.webmanifest", "application/manifest+json"], ["sw.js", "text/javascript"],
+  ["icon-180.png", "image/png"], ["icon-192.png", "image/png"], ["icon-512.png", "image/png"],
+].map(([name, type]) => ["/" + name, { type, data: readFileSync(new URL("./" + name, import.meta.url)) }]))
 const persona = source.match(/const PERSONA = `([^`]+)`/)?.[1]
 if (page === source || !persona) throw new Error("index.html не містить AI_URL або PERSONA")
 
@@ -87,6 +91,9 @@ http.createServer((req, res) => {
   }
   if (req.method === "GET" && (path === "/" || path === "/index.html")) {
     return res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache", "X-Frame-Options": "DENY" }).end(page)
+  }
+  if (req.method === "GET" && Object.hasOwn(files, path)) {
+    return res.writeHead(200, { "Content-Type": files[path].type, "Cache-Control": "no-cache" }).end(files[path].data)
   }
   res.writeHead(404).end()
 }).listen(PORT, () => console.log(`Іскра слухає порт ${PORT}`))
